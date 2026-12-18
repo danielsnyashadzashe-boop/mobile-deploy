@@ -7,6 +7,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useT } from '../src/i18n';
 
 type AlertType = 'error' | 'success' | 'info' | 'warning';
 
@@ -31,9 +32,10 @@ export function AlertModal({
   type = 'error',
   title,
   message,
-  buttonText = 'OK',
+  buttonText,
   onClose,
 }: AlertModalProps) {
+  const t = useT();
   const config = alertConfig[type];
 
   return (
@@ -65,7 +67,7 @@ export function AlertModal({
             style={[styles.button, { backgroundColor: config.color }]}
             activeOpacity={0.8}
           >
-            <Text style={styles.buttonText}>{buttonText}</Text>
+            <Text style={styles.buttonText}>{buttonText ?? t('common.ok')}</Text>
           </TouchableOpacity>
         </View>
       </View>

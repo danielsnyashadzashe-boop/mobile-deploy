@@ -7,6 +7,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useT } from '../src/i18n';
 
 interface ConfirmationModalProps {
   visible: boolean;
@@ -28,8 +29,8 @@ export function ConfirmationModal({
   title,
   message,
   details,
-  confirmText = 'Confirm',
-  cancelText = 'Cancel',
+  confirmText,
+  cancelText,
   confirmColor = '#F59E0B',
   icon = 'alert-circle-outline',
   iconColor = '#F59E0B',
@@ -37,6 +38,7 @@ export function ConfirmationModal({
   onConfirm,
   onCancel,
 }: ConfirmationModalProps) {
+  const t = useT();
   return (
     <Modal
       visible={visible}
@@ -48,7 +50,7 @@ export function ConfirmationModal({
         <View className="bg-white rounded-t-3xl p-6 pb-10">
           {/* Header */}
           <View className="flex-row justify-between items-center mb-4">
-            <Text className="text-xl font-bold text-gray-900">{title}</Text>
+            <Text className="text-xl font-bold text-gray-900 mr-3" style={{ flexShrink: 1 }}>{title}</Text>
             <TouchableOpacity onPress={onCancel} disabled={loading}>
               <Ionicons name="close" size={24} color="#6B7280" />
             </TouchableOpacity>
@@ -79,8 +81,8 @@ export function ConfirmationModal({
                     index < details.length - 1 ? 'mb-3 pb-3 border-b border-gray-200' : ''
                   }`}
                 >
-                  <Text className="text-gray-500 text-sm">{detail.label}</Text>
-                  <Text className="text-gray-900 font-semibold text-sm">{detail.value}</Text>
+                  <Text className="text-gray-500 text-sm mr-3" style={{ flexShrink: 1 }}>{detail.label}</Text>
+                  <Text className="text-gray-900 font-semibold text-sm text-right" style={{ flexShrink: 1 }}>{detail.value}</Text>
                 </View>
               ))}
             </View>
@@ -93,7 +95,9 @@ export function ConfirmationModal({
               disabled={loading}
               className="flex-1 py-4 rounded-xl bg-gray-100 items-center mr-2"
             >
-              <Text className="text-gray-700 font-semibold text-base">{cancelText}</Text>
+              <Text className="text-gray-700 font-semibold text-base" numberOfLines={1} adjustsFontSizeToFit>
+                {cancelText ?? t('common.cancel')}
+              </Text>
             </TouchableOpacity>
             <TouchableOpacity
               onPress={onConfirm}
@@ -104,7 +108,9 @@ export function ConfirmationModal({
               {loading ? (
                 <ActivityIndicator color="#fff" />
               ) : (
-                <Text className="text-white font-semibold text-base">{confirmText}</Text>
+                <Text className="text-white font-semibold text-base" numberOfLines={1} adjustsFontSizeToFit>
+                  {confirmText ?? t('common.confirm')}
+                </Text>
               )}
             </TouchableOpacity>
           </View>

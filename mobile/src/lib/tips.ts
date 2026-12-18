@@ -1,3 +1,4 @@
+import { colors } from '../theme';
 /**
  * Shared tip helpers for the CTA app. To a CTA a tip is a tip, whichever QR the
  * customer scanned: one list, one total, one set of statuses. Which QR was used is
@@ -9,6 +10,7 @@
  *     only appears once the money reaches the Netcash statement.
  */
 import type { AttemptStatus, TipAttempt, TipChannel, Transaction } from '../../services/mobileApiService';
+import { translate } from '../i18n';
 
 export const LIVE_SITE = 'https://www.tippapaymentsolutions.com';
 
@@ -20,28 +22,68 @@ export function tipLinkFor(guardPublicId?: string | null, fromServer?: string | 
 
 export type FeedStatus = AttemptStatus | 'UNCONFIRMED';
 
-export const STATUS_STYLE: Record<FeedStatus, { label: string; color: string; bg: string; icon: string }> = {
-  SUCCESS: { label: 'Confirmed', color: '#047857', bg: '#D1FAE5', icon: 'checkmark-circle' },
-  PENDING: { label: 'Pending', color: '#1D4ED8', bg: '#DBEAFE', icon: 'time' },
-  IN_PROGRESS: { label: 'Pending', color: '#1D4ED8', bg: '#DBEAFE', icon: 'time' },
-  INCOMPLETE: { label: 'Not completed', color: '#B45309', bg: '#FEF3C7', icon: 'return-down-back' },
-  ABANDONED: { label: 'Not completed', color: '#B45309', bg: '#FEF3C7', icon: 'return-down-back' },
-  FAILED: { label: 'Failed', color: '#B91C1C', bg: '#FEE2E2', icon: 'close-circle' },
-  UNCONFIRMED: { label: 'Pending', color: '#1D4ED8', bg: '#DBEAFE', icon: 'time' },
+/** The four groups a CTA sees. Statuses in the same group share a label, colour and filter. */
+export type StatusGroup = 'paid' | 'pending' | 'not' | 'failed';
+
+const GROUP_LABEL_KEY = {
+  paid: 'activity.status.confirmed',
+  pending: 'activity.status.pending',
+  not: 'activity.status.notCompleted',
+  failed: 'activity.status.failed',
+} as const;
+
+/** Translated label of a status group, in the current language. */
+export const groupLabel = (g: StatusGroup) => translate(GROUP_LABEL_KEY[g]);
+
+const STATUS_GROUP: Record<FeedStatus, StatusGroup> = {
+  SUCCESS: 'paid',
+  PENDING: 'pending',
+  IN_PROGRESS: 'pending',
+  INCOMPLETE: 'not',
+  ABANDONED: 'not',
+  FAILED: 'failed',
+  UNCONFIRMED: 'pending',
+};
+
+/** Which group a status belongs to. Use this, not the (translated) label, for logic. */
+export const statusGroup = (status: FeedStatus): StatusGroup => STATUS_GROUP[status];
+
+// `label` is a getter so it is always in the current language.
+const style = (group: StatusGroup, color: string, bg: string, icon: string) => ({
+  group,
+  get label() { return groupLabel(group); },
+  color,
+  bg,
+  icon,
+});
+
+export const STATUS_STYLE: Record<FeedStatus, { label: string; group: StatusGroup; color: string; bg: string; icon: string }> = {
+  SUCCESS: style('paid', colors.successInk, colors.successTint, 'checkmark-circle'),
+  PENDING: style('pending', colors.infoInk, colors.infoTint, 'time'),
+  IN_PROGRESS: style('pending', colors.infoInk, colors.infoTint, 'time'),
+  INCOMPLETE: style('not', colors.warning, colors.warningTint, 'return-down-back'),
+  ABANDONED: style('not', colors.warning, colors.warningTint, 'return-down-back'),
+  FAILED: style('failed', colors.dangerInk, colors.dangerTint, 'close-circle'),
+  UNCONFIRMED: style('pending', colors.infoInk, colors.infoTint, 'time'),
 };
 
 export const CHANNEL_STYLE: Record<TipChannel, { label: string; short: string; color: string; bg: string; icon: string }> = {
   TIPPA_QR: { label: 'Tippa QR', short: 'Tippa', color: '#11468F', bg: '#DBEAFE', icon: 'qr-code' },
   NETCASH_QR: { label: 'Netcash QR', short: 'Netcash', color: '#0F172A', bg: '#E2E8F0', icon: 'card' },
-  OTHER: { label: 'Other', short: 'Other', color: '#4B5563', bg: '#F3F4F6', icon: 'swap-horizontal' },
+  OTHER: {
+    get label() { return translate('activity.channel.other'); },
+    get short() { return translate('activity.channel.other'); },
+    color: '#4B5563', bg: '#F3F4F6', icon: 'swap-horizontal',
+  },
 };
 
 /** What each label means, shown in the app so nothing is a mystery. */
+// `text` is a getter so it is always in the current language.
 export const STATUS_HELP: { status: FeedStatus; text: string }[] = [
-  { status: 'SUCCESS', text: 'The money is on your balance. Checked twice: it was credited to you, and it is matched to this payment by its reference or by Netcash.' },
-  { status: 'PENDING', text: 'Not money yet. The customer went to pay but has not approved it in their banking app or on Netcash, or Netcash has not confirmed it. It updates by itself within 15 minutes.' },
-  { status: 'INCOMPLETE', text: 'The customer started a tip but did not pay. No money was taken. If they tried again and paid, the earlier try shows here and the paid one shows as Confirmed.' },
-  { status: 'FAILED', text: 'The payment was tried but did not go through, for example declined by the bank. The reason is shown on the tip.' },
+  { status: 'SUCCESS', get text() { return translate('activity.help.confirmed'); } },
+  { status: 'PENDING', get text() { return translate('activity.help.pending'); } },
+  { status: 'INCOMPLETE', get text() { return translate('activity.help.notCompleted', { confirmed: groupLabel('paid') }); } },
+  { status: 'FAILED', get text() { return translate('activity.help.failed'); } },
 ];
 
 export interface FeedItem {
@@ -83,7 +125,7 @@ export function buildTipFeed(attempts: TipAttempt[], transactions: Transaction[]
       status,
       amount: Number.isFinite(original) ? original : t.amount,
       received: status === 'SUCCESS' ? t.amount : null,
-      explanation: t.explanation || (status === 'SUCCESS' ? `R${t.amount.toFixed(2)} added to your balance.` : t.failureReason || ''),
+      explanation: t.explanation || (status === 'SUCCESS' ? translate('activity.addedToBalance', { amount: `R${t.amount.toFixed(2)}` }) : t.failureReason || ''),
     });
   }
   return feed.sort((x, y) => new Date(y.at).getTime() - new Date(x.at).getTime());
@@ -91,36 +133,49 @@ export function buildTipFeed(attempts: TipAttempt[], transactions: Transaction[]
 
 /** The small grey note under a tip saying which QR the customer scanned. */
 export const viaLabel = (channel?: TipChannel | null) =>
-  channel === 'TIPPA_QR' ? 'via Tippa QR' : channel === 'NETCASH_QR' ? 'via Netcash QR' : null;
+  channel === 'TIPPA_QR' ? translate('activity.via', { channel: 'Tippa QR' })
+    : channel === 'NETCASH_QR' ? translate('activity.via', { channel: 'Netcash QR' })
+    : null;
 
-export const rand = (v: number | null | undefined) => (v == null ? 'No amount chosen' : `R${Number(v).toFixed(2)}`);
+export const rand = (v: number | null | undefined) => (v == null ? translate('activity.noAmount') : `R${Number(v).toFixed(2)}`);
+
+/** Day and short month ("3 Oct") in the current language; falls back to English if the phone lacks it. */
+export function shortDate(d: Date) {
+  const opts = { day: 'numeric', month: 'short' } as const;
+  try {
+    return d.toLocaleDateString(translate('activity.dateLocale'), opts);
+  } catch {
+    return d.toLocaleDateString('en-ZA', opts);
+  }
+}
 
 /** "Just now", "12 min ago", "Today 14:05", "Yesterday 09:30", "3 Oct 16:20" */
 export function when(iso: string) {
   const d = new Date(iso);
   const mins = Math.floor((Date.now() - d.getTime()) / 60000);
-  if (mins < 1) return 'Just now';
-  if (mins < 60) return `${mins} min ago`;
+  if (mins < 1) return translate('activity.when.justNow');
+  if (mins < 60) return translate(mins === 1 ? 'activity.when.minAgo.one' : 'activity.when.minAgo.other', { n: mins });
   const time = d.toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit' });
   const today = new Date();
   const yesterday = new Date(); yesterday.setDate(today.getDate() - 1);
-  if (d.toDateString() === today.toDateString()) return `Today ${time}`;
-  if (d.toDateString() === yesterday.toDateString()) return `Yesterday ${time}`;
-  return `${d.toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' })} ${time}`;
+  if (d.toDateString() === today.toDateString()) return translate('activity.when.today', { time });
+  if (d.toDateString() === yesterday.toDateString()) return translate('activity.when.yesterday', { time });
+  return translate('activity.when.date', { date: shortDate(d), time });
 }
 
 /** Local calendar date as YYYY-MM-DD (the phone's own day, not UTC). */
 export const localDay = (d: Date = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
+// Getters so each label is always in the current language.
 export const STEP_LABEL: Record<string, string> = {
-  OPENED: 'Opened your tip page',
-  AMOUNT_CHOSEN: 'Chose an amount',
-  PAY_PRESSED: 'Pressed Pay and went to Netcash',
-  PAY_ERROR: 'The payment could not start',
-  PAGE_HIDDEN: 'Left the page',
-  PAGE_VISIBLE: 'Came back to the page',
-  RETURNED_FROM_NETCASH: 'Came back from Netcash without paying',
-  NETCASH_ACCEPTED: 'Netcash approved the payment',
-  NETCASH_DECLINED: 'Netcash declined the payment',
+  get OPENED() { return translate('activity.step.opened'); },
+  get AMOUNT_CHOSEN() { return translate('activity.step.amountChosen'); },
+  get PAY_PRESSED() { return translate('activity.step.payPressed'); },
+  get PAY_ERROR() { return translate('activity.step.payError'); },
+  get PAGE_HIDDEN() { return translate('activity.step.pageHidden'); },
+  get PAGE_VISIBLE() { return translate('activity.step.pageVisible'); },
+  get RETURNED_FROM_NETCASH() { return translate('activity.step.returnedFromNetcash'); },
+  get NETCASH_ACCEPTED() { return translate('activity.step.netcashAccepted'); },
+  get NETCASH_DECLINED() { return translate('activity.step.netcashDeclined'); },
 };

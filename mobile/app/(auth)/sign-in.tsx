@@ -16,12 +16,15 @@ import { useRouter } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
 import { TippaLogo } from '../../components/TippaLogo';
 import { AlertModal } from '../../components/AlertModal';
+import LanguageToggle from '../../components/LanguageToggle';
+import { useT } from '../../src/i18n';
 
 type AlertType = 'error' | 'success' | 'info' | 'warning';
 
 export default function SignInScreen() {
   const { login, sessionExpiredMessage } = useAuth();
   const router = useRouter();
+  const t = useT();
 
   const [step, setStep] = useState<'phone' | 'code'>('phone');
   const [phone, setPhone] = useState('');
@@ -34,9 +37,15 @@ export default function SignInScreen() {
   // Show session expiry message as soon as the screen loads
   React.useEffect(() => {
     if (sessionExpiredMessage) {
-      setModal({ visible: true, type: 'warning', title: 'Session Ended', message: sessionExpiredMessage });
+      // The app's own expiry messages are written in English upstream; show them in the chosen language.
+      const message = sessionExpiredMessage.startsWith('Your session has expired')
+        ? sessionExpiredMessage.includes('access code')
+          ? t('auth.sessionEnded.messageNewCode')
+          : t('auth.sessionEnded.message')
+        : sessionExpiredMessage;
+      setModal({ visible: true, type: 'warning', title: t('auth.sessionEnded.title'), message });
     }
-  }, [sessionExpiredMessage]);
+  }, [sessionExpiredMessage, t]);
 
   const showModal = (type: AlertType, title: string, message: string) =>
     setModal({ visible: true, type, title, message });
@@ -46,7 +55,7 @@ export default function SignInScreen() {
   const handlePhoneNext = () => {
     const p = formatPhone(phone);
     if (p.length < 9) {
-      showModal('warning', 'Invalid Number', 'Please enter a valid South African phone number.');
+      showModal('warning', t('auth.invalidNumber.title'), t('auth.invalidNumber.message'));
       return;
     }
     setStep('code');
@@ -54,7 +63,7 @@ export default function SignInScreen() {
 
   const handleLogin = async () => {
     if (accessCode.length !== 6) {
-      showModal('warning', 'Invalid Code', 'Please enter the 6-digit access code from your manager.');
+      showModal('warning', t('auth.invalidCode.title'), t('auth.invalidCode.message'));
       return;
     }
 
@@ -66,29 +75,30 @@ export default function SignInScreen() {
       router.replace('/(tabs)');
     } else {
       const raw = result.error || '';
-      let title = 'Sign In Failed';
-      let message = raw;
+      let title = t('auth.failed.title');
+      // Unknown errors come from the server and are shown as-is; only the app's own fallback is translated.
+      let message = !raw || raw.startsWith('Login failed') ? t('auth.failed.message') : raw;
       let type: AlertType = 'error';
 
       if (raw.includes('expired')) {
-        title = 'Access Code Expired';
-        message = 'Your access code has expired. Please contact your manager to generate a new one — it only takes a moment.';
+        title = t('auth.expired.title');
+        message = t('auth.expired.message');
         type = 'warning';
       } else if (raw.includes('No access code')) {
-        title = 'No Access Code Set';
-        message = 'Your account does not have an active access code. Please ask your manager to generate one for you from the admin portal.';
+        title = t('auth.noCode.title');
+        message = t('auth.noCode.message');
         type = 'info';
       } else if (raw.includes('Invalid phone') || raw.includes('Invalid phone number or access code')) {
-        title = 'Incorrect Details';
-        message = 'The phone number or access code you entered is incorrect. Please double-check and try again.';
+        title = t('auth.incorrect.title');
+        message = t('auth.incorrect.message');
         type = 'error';
       } else if (raw.includes('not active') || raw.includes('inactive') || raw.includes('suspended')) {
-        title = 'Account Inactive';
-        message = 'Your account is currently inactive. Please contact your manager to have it reactivated.';
+        title = t('auth.inactive.title');
+        message = t('auth.inactive.message');
         type = 'warning';
       } else if (raw.includes('connect') || raw.includes('network') || raw.includes('connection')) {
-        title = 'Connection Problem';
-        message = 'Could not reach the server. Please check your internet connection and try again.';
+        title = t('auth.connection.title');
+        message = t('auth.connection.message');
         type = 'warning';
       }
 
@@ -108,10 +118,13 @@ export default function SignInScreen() {
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
         >
+          <View style={styles.topBar}>
+            <LanguageToggle onDark />
+          </View>
           <View style={styles.logoContainer}>
             <TippaLogo size={220} />
           </View>
-          <Text style={styles.title}>Welcome Back</Text>
+          <Text style={styles.title}>{t('auth.welcome')}</Text>
           <Text style={styles.subtitle}>Tippa Payment Solutions</Text>
         </LinearGradient>
 
@@ -125,11 +138,11 @@ export default function SignInScreen() {
 
           {step === 'phone' ? (
             <>
-              <Text style={styles.stepTitle}>Step 1 of 2</Text>
-              <Text style={styles.stepSubtitle}>Enter your registered phone number</Text>
+              <Text style={styles.stepTitle}>{t('auth.step', { current: 1, total: 2 })}</Text>
+              <Text style={styles.stepSubtitle}>{t('auth.phone.subtitle')}</Text>
 
               <View style={styles.inputContainer}>
-                <Text style={styles.label}>Phone Number</Text>
+                <Text style={styles.label}>{t('auth.phone.label')}</Text>
                 <View style={styles.phoneWrapper}>
                   <Text style={styles.phonePrefix}>🇿🇦</Text>
                   <TextInput
@@ -146,9 +159,7 @@ export default function SignInScreen() {
 
               <View style={styles.infoBox}>
                 <Ionicons name="information-circle-outline" size={18} color="#2563EB" />
-                <Text style={styles.infoText}>
-                  Use the phone number you registered with. Your manager will have given you an access code.
-                </Text>
+                <Text style={styles.infoText}>{t('auth.phone.info')}</Text>
               </View>
 
               <TouchableOpacity
@@ -156,23 +167,23 @@ export default function SignInScreen() {
                 onPress={handlePhoneNext}
                 activeOpacity={0.8}
               >
-                <Text style={styles.buttonText}>Next</Text>
+                <Text style={styles.buttonText} numberOfLines={1} adjustsFontSizeToFit>{t('common.next')}</Text>
                 <Ionicons name="arrow-forward" size={18} color="#fff" />
               </TouchableOpacity>
             </>
           ) : (
             <>
-              <Text style={styles.stepTitle}>Step 2 of 2</Text>
-              <Text style={styles.stepSubtitle}>Enter the 6-digit access code from your manager</Text>
+              <Text style={styles.stepTitle}>{t('auth.step', { current: 2, total: 2 })}</Text>
+              <Text style={styles.stepSubtitle}>{t('auth.code.subtitle')}</Text>
 
               <View style={styles.inputContainer}>
-                <Text style={styles.label}>Access Code</Text>
+                <Text style={styles.label}>{t('auth.code.label')}</Text>
                 <TextInput
                   style={styles.codeInput}
                   placeholder="000000"
                   placeholderTextColor="#9CA3AF"
                   value={accessCode}
-                  onChangeText={t => setAccessCode(t.replace(/[^0-9]/g, '').slice(0, 6))}
+                  onChangeText={v => setAccessCode(v.replace(/[^0-9]/g, '').slice(0, 6))}
                   keyboardType="number-pad"
                   maxLength={6}
                   autoFocus
@@ -181,9 +192,7 @@ export default function SignInScreen() {
 
               <View style={styles.infoBox}>
                 <Ionicons name="key-outline" size={18} color="#2563EB" />
-                <Text style={styles.infoText}>
-                  Your access code is provided by your manager when your account is set up. You can use it to sign in on any device.
-                </Text>
+                <Text style={styles.infoText}>{t('auth.code.info')}</Text>
               </View>
 
               <TouchableOpacity
@@ -196,7 +205,7 @@ export default function SignInScreen() {
                   <ActivityIndicator color="#fff" />
                 ) : (
                   <>
-                    <Text style={styles.buttonText}>Sign In</Text>
+                    <Text style={styles.buttonText} numberOfLines={1} adjustsFontSizeToFit>{t('auth.signIn')}</Text>
                     <Ionicons name="log-in-outline" size={18} color="#fff" />
                   </>
                 )}
@@ -204,7 +213,7 @@ export default function SignInScreen() {
 
               <TouchableOpacity style={styles.backButton} onPress={() => { setStep('phone'); setAccessCode(''); }}>
                 <Ionicons name="arrow-back" size={16} color="#5B94D3" />
-                <Text style={styles.backText}>Back</Text>
+                <Text style={styles.backText}>{t('common.back')}</Text>
               </TouchableOpacity>
             </>
           )}
@@ -226,11 +235,12 @@ const styles = StyleSheet.create({
   container:       { flex: 1, backgroundColor: '#F8F9FA' },
   scrollContainer: { flexGrow: 1 },
   header: {
-    paddingTop: 32, paddingBottom: 24, paddingHorizontal: 24,
+    paddingTop: 16, paddingBottom: 24, paddingHorizontal: 24,
     borderBottomLeftRadius: 30, borderBottomRightRadius: 30, alignItems: 'center',
   },
+  topBar:        { alignSelf: 'stretch', alignItems: 'flex-end', marginBottom: 8 },
   logoContainer: { marginBottom: 16 },
-  title:    { fontSize: 36, fontWeight: '700', fontFamily: 'Nunito-Bold', color: '#FFFFFF', marginBottom: 8 },
+  title:    { fontSize: 36, fontWeight: '700', fontFamily: 'Nunito-Bold', color: '#FFFFFF', marginBottom: 8, textAlign: 'center' },
   subtitle: { fontSize: 16, fontFamily: 'Nunito-Regular', color: '#E0E7FF' },
 
   formContainer: { flex: 1, paddingHorizontal: 24, paddingTop: 32 },
@@ -275,8 +285,8 @@ const styles = StyleSheet.create({
     shadowColor: '#5B94D3', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4,
   },
   buttonDisabled: { backgroundColor: '#9CA3AF', shadowOpacity: 0 },
-  buttonText:     { color: '#FFFFFF', fontSize: 16, fontWeight: '700', fontFamily: 'Nunito-Bold' },
+  buttonText:     { color: '#FFFFFF', fontSize: 16, fontWeight: '700', fontFamily: 'Nunito-Bold', flexShrink: 1 },
 
   backButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 20, padding: 12 },
-  backText:   { color: '#5B94D3', fontSize: 14, fontWeight: '600', fontFamily: 'Nunito-SemiBold' },
+  backText:   { color: '#5B94D3', fontSize: 14, fontWeight: '600', fontFamily: 'Nunito-SemiBold', flexShrink: 1 },
 });

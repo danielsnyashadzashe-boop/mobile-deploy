@@ -13,6 +13,7 @@ import React, { forwardRef } from 'react';
 import { View, Text, Image } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 import { BrandLogo } from './BrandLogo';
+import { useT } from '../src/i18n';
 
 const A5_W = 148.5;
 const A5_H = 210;
@@ -33,6 +34,7 @@ interface Props {
 const titleCase = (s: string) => (s || '').replace(/\w\S*/g, w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
 
 export const LanyardCard = forwardRef<View, Props>(function LanyardCard({ variant, name, guardId, siteName, tipLink, netcashQrUrl, width }, ref) {
+  const t = useT();
   const mm = (v: number) => v * (width / A5_W);
   const pt = (v: number) => v * 0.3528 * (width / A5_W); // point sizes, as on the printed card
   const ink = '#0F172A';
@@ -44,16 +46,16 @@ export const LanyardCard = forwardRef<View, Props>(function LanyardCard({ varian
   return (
     <View ref={ref} collapsable={false} style={{ width, height: mm(A5_H), backgroundColor: '#FFFFFF', alignItems: 'center', paddingHorizontal: mm(9) }}>
       {/* Title block, the same on both faces */}
-      <Text style={[font(19, true), { marginTop: mm(10) }]}>CTA QR Code</Text>
-      <Text style={[font(12), { marginTop: mm(2) }]} numberOfLines={1}>CTA: {titleCase(name) || 'Unnamed'}</Text>
+      <Text style={[font(19, true), { marginTop: mm(10) }]}>{t('dashboard.card.title')}</Text>
+      <Text style={[font(12), { marginTop: mm(2) }]} numberOfLines={1}>{t('dashboard.card.cta', { name: titleCase(name) || t('dashboard.card.unnamed') })}</Text>
       {!!siteName && <Text style={[font(8, false, '#64748B'), { marginTop: mm(0.8) }]} numberOfLines={1}>{siteName}</Text>}
       <Text style={[font(13, true, indigo), { marginTop: mm(siteName ? 3.5 : 5.5) }]}>Tippa Digital Payment Solutions</Text>
       <View style={{ marginTop: mm(1.5) }}><BrandLogo width={mm(32)} /></View>
 
       {variant === 'tippa' ? (
         <>
-          <Text style={[font(15, true, indigo), { marginTop: mm(2.5) }]}>Scan to tip</Text>
-          <Text style={[font(7.6, false, '#64748B'), { marginTop: mm(0.6) }]}>No app needed. Tip in seconds with your phone.</Text>
+          <Text style={[font(15, true, indigo), { marginTop: mm(2.5) }]}>{t('dashboard.qr.scanToTip')}</Text>
+          <Text style={[font(7.6, false, '#64748B'), { marginTop: mm(0.6) }]}>{t('dashboard.card.tagline')}</Text>
 
           {/* The code in a thin grey frame, Tippa logo in the middle (highest error correction keeps it scannable) */}
           <View style={{ marginTop: mm(3), padding: mm(1), borderWidth: Math.max(1, mm(0.35)), borderColor: '#CBD5E1', backgroundColor: '#FFFFFF' }}>
@@ -67,15 +69,15 @@ export const LanyardCard = forwardRef<View, Props>(function LanyardCard({ varian
               </View>
             ) : (
               <View style={{ width: mm(78), height: mm(78), alignItems: 'center', justifyContent: 'center' }}>
-                <Text style={font(9, true, '#94A3B8')}>Tippa QR not available</Text>
+                <Text style={font(9, true, '#94A3B8')}>{t('dashboard.card.tippaMissing')}</Text>
               </View>
             )}
           </View>
 
           {/* How it works */}
-          <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: mm(3.5) }}>
-            {['Scan', 'Choose amount', 'Pay securely'].map((label, i) => (
-              <View key={label} style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', marginTop: mm(3.5) }}>
+            {[t('dashboard.card.step1'), t('dashboard.card.step2'), t('dashboard.card.step3')].map((label, i) => (
+              <View key={i} style={{ flexDirection: 'row', alignItems: 'center' }}>
                 {i > 0 && <Text style={[font(10, true, '#94A3B8'), { marginHorizontal: mm(2) }]}>›</Text>}
                 <View style={{ width: mm(6), height: mm(6), borderRadius: mm(3), backgroundColor: indigo, alignItems: 'center', justifyContent: 'center', marginRight: mm(1.6) }}>
                   <Text style={font(7, true, '#FFFFFF')}>{i + 1}</Text>
@@ -90,15 +92,15 @@ export const LanyardCard = forwardRef<View, Props>(function LanyardCard({ varian
           {netcashQrUrl ? (
             <Image source={{ uri: netcashQrUrl }} style={{ width: '100%', height: '100%' }} resizeMode="contain" />
           ) : (
-            <Text style={font(9, true, '#94A3B8')}>No Netcash QR on file</Text>
+            <Text style={font(9, true, '#94A3B8')}>{t('dashboard.card.netcashMissing')}</Text>
           )}
         </View>
       )}
 
       {/* Help panel, CTA ID and website: pinned to the bottom like the printed card */}
       <View style={{ position: 'absolute', bottom: mm(15), left: mm(13), right: mm(13), backgroundColor: '#EEF2FF', borderColor: '#C7D2FE', borderWidth: Math.max(1, mm(0.35)), borderRadius: mm(3), paddingVertical: mm(2.4), alignItems: 'center' }}>
-        <Text style={font(8.6, true, '#4338CA')}>Need help or more information?</Text>
-        <Text style={[font(7.2, false, '#64748B'), { marginTop: mm(0.5) }]}>Get in touch with the Tippa team any time.</Text>
+        <Text style={font(8.6, true, '#4338CA')}>{t('dashboard.card.help')}</Text>
+        <Text style={[font(7.2, false, '#64748B'), { marginTop: mm(0.5) }]}>{t('dashboard.card.helpSub')}</Text>
         <Text style={[font(9, true), { marginTop: mm(0.6) }]}>{SUPPORT_PHONE}</Text>
         <Text style={[font(7.4, false, indigo), { marginTop: mm(0.4) }]}>{SUPPORT_EMAILS}</Text>
       </View>

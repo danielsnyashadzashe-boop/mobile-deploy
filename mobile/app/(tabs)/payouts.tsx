@@ -12,42 +12,60 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { formatCurrency } from '../../data/mockData';
+import { Money } from '../../components/Money';
+import { colors, fonts } from '../../src/theme';
 import { useGuard } from '../../contexts/GuardContext';
 import { submitPayoutRequest, getMyPayouts, getAutoPayoutSettings, PayoutRequest, AutoPayoutSettings } from '../../services/mobileApiService';
 import { useAuth } from '../../contexts/AuthContext';
 import { AlertModal } from '../../components/AlertModal';
+import { useI18n, Lang, TKey, Vars } from '../../src/i18n';
 
 const MIN_PAYOUT = 10;
 const QUICK_AMOUNTS = [10, 20, 50, 100, 200, 500];
 
 type PayoutMethod = 'VOUCHER' | 'BANK_TRANSFER';
 type AlertType = 'error' | 'success' | 'info' | 'warning';
+type TFn = (key: TKey, vars?: Vars) => string;
 
-function methodLabel(m?: string | null) {
-  return m === 'BANK_TRANSFER' ? 'Bank Transfer' : 'eWallet';
+// Locale used for dates in the history list (zu keeps en-ZA month names, as used day to day).
+const DATE_LOCALE: Record<Lang, string> = { en: 'en-ZA', zu: 'en-ZA', fr: 'fr-FR' };
+
+function methodLabel(t: TFn, m?: string | null) {
+  return m === 'BANK_TRANSFER' ? t('payouts.method.bank') : t('payouts.method.ewallet');
 }
 
-function getStatusConfig(status: string, method?: string | null) {
+/** Renders a translated template, showing each {placeholder} value in bold. */
+function richText(template: string, vars: Record<string, string>, boldStyle: object) {
+  return template.split(/(\{\w+\})/).map((part, i) => {
+    const m = part.match(/^\{(\w+)\}$/);
+    return m && m[1] in vars
+      ? <Text key={i} style={boldStyle}>{vars[m[1]]}</Text>
+      : part;
+  });
+}
+
+function getStatusConfig(t: TFn, status: string, method?: string | null) {
   const isBankTransfer = method === 'BANK_TRANSFER';
   const configs: Record<string, { label: string; color: string; bg: string; icon: string }> = {
-    PENDING:    { label: 'Pending — awaiting admin review',    color: '#D97706', bg: '#FEF3C7', icon: 'time-outline' },
+    PENDING:    { label: t('payouts.status.pending'),    color: '#D97706', bg: '#FEF3C7', icon: 'time-outline' },
     APPROVED:   {
-      label: isBankTransfer ? 'Approved — bank transfer pending' : 'Approved — eWallet being prepared',
+      label: isBankTransfer ? t('payouts.status.approvedBank') : t('payouts.status.approvedEwallet'),
       color: '#2563EB', bg: '#DBEAFE', icon: 'checkmark-circle-outline',
     },
-    PROCESSING: { label: 'Processing',                         color: '#2563EB', bg: '#DBEAFE', icon: 'sync-outline' },
+    PROCESSING: { label: t('payouts.status.processing'), color: '#2563EB', bg: '#DBEAFE', icon: 'sync-outline' },
     COMPLETED:  {
-      label: isBankTransfer ? 'Bank Transfer Sent' : 'eWallet Sent',
+      label: isBankTransfer ? t('payouts.status.sentBank') : t('payouts.status.sentEwallet'),
       color: '#059669', bg: '#D1FAE5', icon: 'checkmark-done-outline',
     },
-    REJECTED:   { label: 'Declined',                           color: '#DC2626', bg: '#FEE2E2', icon: 'close-circle-outline' },
-    CANCELLED:  { label: 'Declined',                           color: '#DC2626', bg: '#FEE2E2', icon: 'close-circle-outline' },
-    FAILED:     { label: 'Could not be sent — balance refunded', color: '#EA580C', bg: '#FFF7ED', icon: 'alert-circle-outline' },
+    REJECTED:   { label: t('payouts.status.declined'),   color: '#DC2626', bg: '#FEE2E2', icon: 'close-circle-outline' },
+    CANCELLED:  { label: t('payouts.status.declined'),   color: '#DC2626', bg: '#FEE2E2', icon: 'close-circle-outline' },
+    FAILED:     { label: t('payouts.status.failed'),     color: '#EA580C', bg: '#FFF7ED', icon: 'alert-circle-outline' },
   };
   return configs[status] ?? configs['PENDING'];
 }
 
 export default function PayoutsScreen() {
+  const { t, lang } = useI18n();
   const { guard: authGuard, token } = useAuth();
   const { guardData, isLoading: guardLoading } = useGuard();
 
@@ -95,7 +113,7 @@ export default function PayoutsScreen() {
     if (!guardLoading && guardData) {
       loadRequests().finally(() => setLoading(false));
     } else if (!guardLoading && !guardData) {
-      setError('Guard profile not found. Please link your account.');
+      setError(t('payouts.profileNotFound'));
       setLoading(false);
     }
   }, [guardData, guardLoading]);
@@ -120,17 +138,17 @@ export default function PayoutsScreen() {
 
   const getAmountError = (): string | null => {
     if (!amount) return null;
-    if (parsedAmount < MIN_PAYOUT) return `Minimum payout is ${formatCurrency(MIN_PAYOUT)}`;
+    if (parsedAmount < MIN_PAYOUT) return t('payouts.err.min', { amount: formatCurrency(MIN_PAYOUT) });
     if (parsedAmount > balance) {
       return maxWithdrawable >= MIN_PAYOUT
-        ? `You can withdraw up to ${formatCurrency(maxWithdrawable)}. The remaining ${formatCurrency(balance - maxWithdrawable)} stays in your account.`
-        : `Insufficient balance. You need at least ${formatCurrency(MIN_PAYOUT)} to request a payout.`;
+        ? t('payouts.err.overBalance', { max: formatCurrency(maxWithdrawable), rest: formatCurrency(balance - maxWithdrawable) })
+        : t('payouts.err.insufficient', { min: formatCurrency(MIN_PAYOUT) });
     }
     if (parsedAmount % 10 !== 0) {
       const roundedDown = Math.floor(parsedAmount / 10) * 10;
       return roundedDown >= MIN_PAYOUT
-        ? `Payouts must be in whole multiples of R10. You can withdraw ${formatCurrency(roundedDown)} — the remaining ${formatCurrency(parsedAmount - roundedDown)} stays in your account.`
-        : `Payouts must be in whole multiples of R10 (e.g. R10, R20, R30...)`;
+        ? t('payouts.err.multiple', { rounded: formatCurrency(roundedDown), rest: formatCurrency(parsedAmount - roundedDown) })
+        : t('payouts.err.multipleOnly');
     }
     return null;
   };
@@ -144,13 +162,12 @@ export default function PayoutsScreen() {
     if (!token || !canSubmit) return;
 
     if (hasPending) {
-      showModal('warning', 'Request Already Pending',
-        'You have a payout request that is still being processed. Please wait for it to be completed before submitting a new one.');
+      showModal('warning', t('payouts.pending.title'), t('payouts.pending.msgSubmit'));
       return;
     }
 
     if (parsedAmount > balance) {
-      showModal('error', 'Insufficient Balance', `You can only request up to ${formatCurrency(balance)}.`);
+      showModal('error', t('payouts.insufficient.title'), t('payouts.insufficient.upTo', { amount: formatCurrency(balance) }));
       return;
     }
 
@@ -159,18 +176,18 @@ export default function PayoutsScreen() {
       const res = await submitPayoutRequest(parsedAmount, token, notes.trim() || undefined, method);
 
       if (res.success) {
-        const methodText = method === 'BANK_TRANSFER'
-          ? 'Bank transfer — funds will reflect within 1–2 business days once approved.'
-          : 'eWallet — you will receive an SMS once sent.';
-        showModal('success', 'Request Submitted',
-          `Your ${formatCurrency(parsedAmount)} payout request has been submitted. ${methodText}`);
+        const amountText = formatCurrency(parsedAmount);
+        showModal('success', t('payouts.submitted.title'),
+          method === 'BANK_TRANSFER'
+            ? t('payouts.submitted.bank', { amount: amountText })
+            : t('payouts.submitted.ewallet', { amount: amountText }));
         closeForm();
         await loadRequests();
       } else {
-        showModal('error', 'Request Failed', res.error || 'Failed to submit payout request. Please try again.');
+        showModal('error', t('payouts.failed.title'), res.error || t('payouts.failed.generic'));
       }
     } catch {
-      showModal('error', 'Request Failed', 'Something went wrong. Please check your connection and try again.');
+      showModal('error', t('payouts.failed.title'), t('payouts.failed.network'));
     } finally {
       setIsSubmitting(false);
     }
@@ -181,7 +198,7 @@ export default function PayoutsScreen() {
     return (
       <SafeAreaView style={styles.centered}>
         <ActivityIndicator size="large" color="#5B94D3" />
-        <Text style={styles.loadingText}>Loading payouts...</Text>
+        <Text style={styles.loadingText}>{t('payouts.loading')}</Text>
       </SafeAreaView>
     );
   }
@@ -204,16 +221,16 @@ export default function PayoutsScreen() {
       >
         {/* ── Header ── */}
         <View style={styles.header}>
-          <Text style={styles.headerTitle}>Payouts</Text>
-          <Text style={styles.headerSub}>Request a payout to your eWallet or bank account</Text>
+          <Text style={styles.headerTitle}>{t('payouts.title')}</Text>
+          <Text style={styles.headerSub}>{t('payouts.subtitle')}</Text>
         </View>
 
         {/* ── Balance card ── */}
         <View style={styles.balanceCard}>
           <View style={styles.balanceRow}>
-            <View>
-              <Text style={styles.balanceLabel}>Available Balance</Text>
-              <Text style={styles.balanceAmount}>{formatCurrency(balance)}</Text>
+            <View style={{ flex: 1, marginRight: 12 }}>
+              <Text style={styles.balanceLabel}>{t('payouts.available')}</Text>
+              <Money value={balance} size={34} weight="heavy" color={colors.navy} />
             </View>
             <View style={styles.balanceIcon}>
               <Ionicons name="wallet-outline" size={28} color="#5B94D3" />
@@ -223,7 +240,7 @@ export default function PayoutsScreen() {
           {hasPending && (
             <View style={styles.pendingBanner}>
               <Ionicons name="time-outline" size={16} color="#D97706" />
-              <Text style={styles.pendingBannerText}>You have a pending payout request</Text>
+              <Text style={styles.pendingBannerText}>{t('payouts.pendingBanner')}</Text>
             </View>
           )}
 
@@ -231,7 +248,7 @@ export default function PayoutsScreen() {
             <View style={styles.insufficientBanner}>
               <Ionicons name="information-circle-outline" size={16} color="#6B7280" />
               <Text style={styles.insufficientBannerText}>
-                Minimum payout is {formatCurrency(MIN_PAYOUT)}. Keep earning to unlock payouts.
+                {t('payouts.minBanner', { min: formatCurrency(MIN_PAYOUT) })}
               </Text>
             </View>
           )}
@@ -242,25 +259,24 @@ export default function PayoutsScreen() {
           <View style={styles.autoPayoutCard}>
             <View style={styles.autoPayoutHeader}>
               <Ionicons name="flash" size={16} color="#059669" />
-              <Text style={styles.autoPayoutTitle}>Auto-Payout Active</Text>
+              <Text style={styles.autoPayoutTitle}>{t('payouts.auto.title')}</Text>
             </View>
             {autoPayoutSettings.amountUntilAutoPayout > 0 ? (
               <Text style={styles.autoPayoutText}>
-                Your eWallet will be sent automatically when your balance reaches{' '}
-                <Text style={styles.autoPayoutBold}>{formatCurrency(autoPayoutSettings.threshold)}</Text>.
-                {' '}You are{' '}
-                <Text style={styles.autoPayoutBold}>{formatCurrency(autoPayoutSettings.amountUntilAutoPayout)}</Text>
-                {' '}away.
+                {richText(t('payouts.auto.until'), {
+                  threshold: formatCurrency(autoPayoutSettings.threshold),
+                  remaining: formatCurrency(autoPayoutSettings.amountUntilAutoPayout),
+                }, styles.autoPayoutBold)}
               </Text>
             ) : (
               <Text style={styles.autoPayoutText}>
-                Your balance has reached the auto-payout threshold of{' '}
-                <Text style={styles.autoPayoutBold}>{formatCurrency(autoPayoutSettings.threshold)}</Text>.
-                {' '}An automatic eWallet payout will be processed shortly.
+                {richText(t('payouts.auto.reached'), {
+                  threshold: formatCurrency(autoPayoutSettings.threshold),
+                }, styles.autoPayoutBold)}
               </Text>
             )}
             {autoPayoutSettings.isCustom && (
-              <Text style={styles.autoPayoutCustom}>Custom threshold set for your account</Text>
+              <Text style={styles.autoPayoutCustom}>{t('payouts.auto.custom')}</Text>
             )}
           </View>
         )}
@@ -271,11 +287,10 @@ export default function PayoutsScreen() {
             style={[styles.requestBtn, (balance < MIN_PAYOUT || hasPending) && styles.requestBtnDisabled]}
             onPress={() => {
               if (hasPending) {
-                showModal('warning', 'Request Already Pending',
-                  'Please wait for your current payout request to be processed before submitting a new one.');
+                showModal('warning', t('payouts.pending.title'), t('payouts.pending.msgButton'));
               } else if (balance < MIN_PAYOUT) {
-                showModal('info', 'Insufficient Balance',
-                  `You need at least ${formatCurrency(MIN_PAYOUT)} to request a payout. Your current balance is ${formatCurrency(balance)}.`);
+                showModal('info', t('payouts.insufficient.title'),
+                  t('payouts.insufficient.msg', { min: formatCurrency(MIN_PAYOUT), balance: formatCurrency(balance) }));
               } else {
                 setShowForm(true);
               }
@@ -283,19 +298,19 @@ export default function PayoutsScreen() {
             activeOpacity={0.8}
           >
             <Ionicons name="arrow-up-circle-outline" size={22} color="#fff" />
-            <Text style={styles.requestBtnText}>Request Payout</Text>
+            <Text style={styles.requestBtnText}>{t('payouts.request')}</Text>
           </TouchableOpacity>
         ) : (
           <View style={styles.formCard}>
             <View style={styles.formHeader}>
-              <Text style={styles.formTitle}>Request Payout</Text>
-              <TouchableOpacity onPress={closeForm}>
+              <Text style={styles.formTitle}>{t('payouts.request')}</Text>
+              <TouchableOpacity onPress={closeForm} accessibilityRole="button" accessibilityLabel={t('common.close')}>
                 <Ionicons name="close" size={24} color="#6B7280" />
               </TouchableOpacity>
             </View>
 
             {/* ── Method selection ── */}
-            <Text style={styles.fieldLabel}>How would you like to receive it?</Text>
+            <Text style={styles.fieldLabel}>{t('payouts.form.howReceive')}</Text>
             <View style={styles.methodRow}>
               {/* eWallet option */}
               <TouchableOpacity
@@ -306,8 +321,8 @@ export default function PayoutsScreen() {
                 <View style={[styles.methodIcon, method === 'VOUCHER' && styles.methodIconActive]}>
                   <Ionicons name="phone-portrait-outline" size={22} color={method === 'VOUCHER' ? '#fff' : '#5B94D3'} />
                 </View>
-                <Text style={[styles.methodTitle, method === 'VOUCHER' && styles.methodTitleActive]}>eWallet</Text>
-                <Text style={[styles.methodSub, method === 'VOUCHER' && styles.methodSubActive]}>Sent via SMS</Text>
+                <Text style={[styles.methodTitle, method === 'VOUCHER' && styles.methodTitleActive]}>{t('payouts.method.ewallet')}</Text>
+                <Text style={[styles.methodSub, method === 'VOUCHER' && styles.methodSubActive]}>{t('payouts.method.ewalletSub')}</Text>
                 {method === 'VOUCHER' && (
                   <View style={styles.methodCheck}>
                     <Ionicons name="checkmark-circle" size={16} color="#5B94D3" />
@@ -324,8 +339,7 @@ export default function PayoutsScreen() {
                 ]}
                 onPress={() => {
                   if (!hasBankingDetails) {
-                    showModal('info', 'Banking Details Required',
-                      'Add your bank account details in the Profile tab to enable bank transfers.');
+                    showModal('info', t('payouts.bankRequired.title'), t('payouts.bankRequired.msg'));
                     return;
                   }
                   setMethod('BANK_TRANSFER');
@@ -336,12 +350,12 @@ export default function PayoutsScreen() {
                   <Ionicons name="business-outline" size={22} color={method === 'BANK_TRANSFER' ? '#fff' : hasBankingDetails ? '#5B94D3' : '#9CA3AF'} />
                 </View>
                 <Text style={[styles.methodTitle, method === 'BANK_TRANSFER' && styles.methodTitleActive, !hasBankingDetails && styles.methodTitleDisabled]}>
-                  Bank Transfer
+                  {t('payouts.method.bank')}
                 </Text>
                 <Text style={[styles.methodSub, method === 'BANK_TRANSFER' && styles.methodSubActive, !hasBankingDetails && styles.methodSubDisabled]}>
                   {hasBankingDetails
-                    ? `${guardData?.bankName ?? 'Bank'} · ••••${(guardData?.accountNumber ?? '').slice(-4)}`
-                    : 'Add details in Profile'}
+                    ? `${guardData?.bankName ?? t('payouts.method.bankFallback')} · ••••${(guardData?.accountNumber ?? '').slice(-4)}`
+                    : t('payouts.method.bankAdd')}
                 </Text>
                 {method === 'BANK_TRANSFER' && (
                   <View style={styles.methodCheck}>
@@ -357,7 +371,7 @@ export default function PayoutsScreen() {
             </View>
 
             {/* Quick amounts */}
-            <Text style={styles.fieldLabel}>Quick Select</Text>
+            <Text style={styles.fieldLabel}>{t('payouts.form.quick')}</Text>
             <View style={styles.quickRow}>
               {QUICK_AMOUNTS.filter(a => a <= balance).map(a => (
                 <TouchableOpacity
@@ -373,13 +387,13 @@ export default function PayoutsScreen() {
                 onPress={() => setAmount(String(maxWithdrawable))}
               >
                 <Text style={[styles.quickBtnText, amount === String(maxWithdrawable) && styles.quickBtnTextActive]}>
-                  Max ({formatCurrency(maxWithdrawable)})
+                  {t('payouts.form.max', { amount: formatCurrency(maxWithdrawable) })}
                 </Text>
               </TouchableOpacity>
             </View>
 
             {/* Amount input */}
-            <Text style={styles.fieldLabel}>Amount (R)</Text>
+            <Text style={styles.fieldLabel}>{t('payouts.form.amount')}</Text>
             <View style={[styles.inputWrapper, amountError ? styles.inputWrapperError : null]}>
               <Text style={styles.currencyPrefix}>R</Text>
               <TextInput
@@ -389,6 +403,7 @@ export default function PayoutsScreen() {
                 keyboardType="numeric"
                 placeholder="0.00"
                 placeholderTextColor="#9CA3AF"
+                accessibilityLabel={t('payouts.form.amount')}
               />
             </View>
 
@@ -402,19 +417,20 @@ export default function PayoutsScreen() {
                 <Ionicons name="checkmark-circle-outline" size={14} color="#059669" />
                 <Text style={styles.fieldSuccessText}>
                   {method === 'BANK_TRANSFER'
-                    ? `${formatCurrency(parsedAmount)} will be transferred to your bank account`
-                    : `${formatCurrency(parsedAmount)} will be sent to your eWallet`}
+                    ? t('payouts.form.willBank', { amount: formatCurrency(parsedAmount) })
+                    : t('payouts.form.willEwallet', { amount: formatCurrency(parsedAmount) })}
                 </Text>
               </View>
             ) : null}
 
             {/* Notes */}
-            <Text style={[styles.fieldLabel, { marginTop: 16 }]}>Notes (optional)</Text>
+            <Text style={[styles.fieldLabel, { marginTop: 16 }]}>{t('payouts.form.notes')}</Text>
             <TextInput
               style={styles.notesInput}
               value={notes}
               onChangeText={setNotes}
-              placeholder="Any additional notes for the admin..."
+              placeholder={t('payouts.form.notesPh')}
+              accessibilityLabel={t('payouts.form.notes')}
               placeholderTextColor="#9CA3AF"
               multiline
               numberOfLines={3}
@@ -425,11 +441,11 @@ export default function PayoutsScreen() {
             <View style={styles.infoBox}>
               <Ionicons name="information-circle-outline" size={18} color="#2563EB" />
               <View style={{ flex: 1 }}>
-                <Text style={styles.infoTitle}>How payouts work</Text>
+                <Text style={styles.infoTitle}>{t('payouts.info.title')}</Text>
                 <Text style={styles.infoText}>
                   {method === 'BANK_TRANSFER'
-                    ? 'Your request goes to admin for approval. Once approved, funds are manually transferred to your bank account. This typically takes 1–2 business days.'
-                    : 'Your request goes to admin for approval. Once approved, the amount is sent to your phone as an eWallet. You will receive an SMS confirmation.'}
+                    ? t('payouts.info.bank')
+                    : t('payouts.info.ewallet')}
                 </Text>
               </View>
             </View>
@@ -447,7 +463,7 @@ export default function PayoutsScreen() {
                 <>
                   <Ionicons name={method === 'BANK_TRANSFER' ? 'business-outline' : 'phone-portrait-outline'} size={18} color="#fff" />
                   <Text style={styles.submitBtnText}>
-                    {method === 'BANK_TRANSFER' ? 'Request Bank Transfer' : 'Request eWallet'}
+                    {method === 'BANK_TRANSFER' ? t('payouts.submit.bank') : t('payouts.submit.ewallet')}
                   </Text>
                 </>
               )}
@@ -456,17 +472,17 @@ export default function PayoutsScreen() {
         )}
 
         {/* ── Payout history ── */}
-        <Text style={styles.sectionTitle}>Payout History</Text>
+        <Text style={styles.sectionTitle}>{t('payouts.history')}</Text>
 
         {requests.length === 0 ? (
           <View style={styles.emptyState}>
             <Ionicons name="receipt-outline" size={48} color="#D1D5DB" />
-            <Text style={styles.emptyTitle}>No payout requests yet</Text>
-            <Text style={styles.emptySub}>Your payout history will appear here</Text>
+            <Text style={styles.emptyTitle}>{t('payouts.empty.title')}</Text>
+            <Text style={styles.emptySub}>{t('payouts.empty.sub')}</Text>
           </View>
         ) : (
           requests.map(req => {
-            const cfg = getStatusConfig(req.status, req.method);
+            const cfg = getStatusConfig(t, req.status, req.method);
             return (
               <View key={req.id ?? req.payoutId} style={styles.requestCard}>
                 <View style={styles.requestRow}>
@@ -474,7 +490,7 @@ export default function PayoutsScreen() {
                     <Ionicons name={cfg.icon as any} size={14} color={cfg.color} />
                     <Text style={[styles.statusText, { color: cfg.color }]}>{cfg.label}</Text>
                   </View>
-                  <Text style={styles.requestAmount}>{formatCurrency(req.amount)}</Text>
+                  <View style={{ maxWidth: '50%', alignItems: 'flex-end' }}><Money value={req.amount} size={18} weight="heavy" color={colors.ink} /></View>
                 </View>
 
                 {/* Method badge */}
@@ -486,33 +502,33 @@ export default function PayoutsScreen() {
                       color={req.method === 'BANK_TRANSFER' ? '#059669' : '#2563EB'}
                     />
                     <Text style={[styles.methodBadgeText, req.method === 'BANK_TRANSFER' ? styles.methodBadgeTextBank : styles.methodBadgeTextEwallet]}>
-                      {methodLabel(req.method)}
+                      {methodLabel(t, req.method)}
                     </Text>
                   </View>
                   <Text style={styles.requestDate}>
-                    {new Date(req.requestedAt ?? '').toLocaleDateString('en-ZA', {
+                    {new Date(req.requestedAt ?? '').toLocaleDateString(DATE_LOCALE[lang], {
                       day: 'numeric', month: 'short', year: 'numeric',
                     })}
                   </Text>
                 </View>
 
                 {req.notes ? (
-                  <Text style={styles.requestNotes}>Note: {req.notes}</Text>
+                  <Text style={styles.requestNotes}>{t('payouts.note', { note: req.notes })}</Text>
                 ) : null}
 
-                {(req.status === 'REJECTED' || req.status === 'CANCELLED') && req.rejectionReason ? (
+                {(req.status === 'REJECTED' || (req.status as string) === 'CANCELLED') && req.rejectionReason ? (
                   <View style={styles.rejectionBox}>
                     <Ionicons name="close-circle-outline" size={14} color="#DC2626" />
-                    <Text style={styles.rejectionText}>Reason: {req.rejectionReason}</Text>
+                    <Text style={styles.rejectionText}>{t('payouts.reason', { reason: req.rejectionReason })}</Text>
                   </View>
                 ) : null}
 
-                {req.status === 'FAILED' ? (
+                {(req.status as string) === 'FAILED' ? (
                   <View style={styles.failedBox}>
                     <Ionicons name="refresh-circle-outline" size={14} color="#EA580C" />
                     <Text style={styles.failedText}>
-                      Your balance of {formatCurrency(req.amount)} has been credited back. Please try again.
-                      {req.rejectionReason ? `\nReason: ${req.rejectionReason}` : ''}
+                      {t('payouts.failedRefund', { amount: formatCurrency(req.amount) })}
+                      {req.rejectionReason ? `\n${t('payouts.reason', { reason: req.rejectionReason })}` : ''}
                     </Text>
                   </View>
                 ) : null}
@@ -521,7 +537,7 @@ export default function PayoutsScreen() {
                   <View style={styles.approvalBox}>
                     <Ionicons name="checkmark-circle-outline" size={14} color="#059669" />
                     <Text style={styles.approvalText}>
-                      {req.method === 'BANK_TRANSFER' ? 'Ref: ' : 'Ref: '}{req.adminNotes}
+                      {t('payouts.ref', { ref: req.adminNotes })}
                     </Text>
                   </View>
                 ) : null}
@@ -565,11 +581,11 @@ const styles = StyleSheet.create({
 
   requestBtn:         { marginHorizontal: 16, backgroundColor: '#5B94D3', borderRadius: 14, padding: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, shadowColor: '#5B94D3', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8, elevation: 4 },
   requestBtnDisabled: { backgroundColor: '#9CA3AF', shadowOpacity: 0 },
-  requestBtnText:     { color: '#fff', fontSize: 16, fontWeight: '700', fontFamily: 'Nunito-Bold' },
+  requestBtnText:     { color: '#fff', fontSize: 16, fontWeight: '700', fontFamily: 'Nunito-Bold', flexShrink: 1, textAlign: 'center' },
 
   formCard:    { margin: 16, backgroundColor: '#fff', borderRadius: 16, padding: 20, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.07, shadowRadius: 8, elevation: 3 },
   formHeader:  { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
-  formTitle:   { fontSize: 18, fontWeight: '700', fontFamily: 'Nunito-Bold', color: '#111827' },
+  formTitle:   { fontSize: 18, fontWeight: '700', fontFamily: 'Nunito-Bold', color: '#111827', flexShrink: 1, marginRight: 8 },
   fieldLabel:  { fontSize: 13, fontWeight: '600', fontFamily: 'Nunito-SemiBold', color: '#374151', marginBottom: 8 },
 
   // Method selection cards
@@ -580,7 +596,7 @@ const styles = StyleSheet.create({
   methodIcon:        { width: 44, height: 44, borderRadius: 22, backgroundColor: '#EFF6FF', alignItems: 'center', justifyContent: 'center' },
   methodIconActive:  { backgroundColor: '#5B94D3' },
   methodIconDisabled:{ backgroundColor: '#F3F4F6' },
-  methodTitle:       { fontSize: 14, fontFamily: 'Nunito-Bold', color: '#374151' },
+  methodTitle:       { fontSize: 14, fontFamily: 'Nunito-Bold', color: '#374151', textAlign: 'center' },
   methodTitleActive: { color: '#1D4ED8' },
   methodTitleDisabled:{ color: '#9CA3AF' },
   methodSub:         { fontSize: 11, fontFamily: 'Nunito-Regular', color: '#9CA3AF', textAlign: 'center' },
@@ -597,13 +613,13 @@ const styles = StyleSheet.create({
 
   inputWrapper:      { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F9FAFB', borderRadius: 12, borderWidth: 1.5, borderColor: '#E5E7EB', paddingHorizontal: 14 },
   inputWrapperError: { borderColor: '#FCA5A5' },
-  currencyPrefix:    { fontSize: 20, fontWeight: '700', fontFamily: 'Nunito-Bold', color: '#374151', marginRight: 4 },
-  amountInput:       { flex: 1, fontSize: 24, fontWeight: '700', fontFamily: 'Nunito-Bold', color: '#111827', paddingVertical: 14 },
+  currencyPrefix:    { fontSize: 20, fontFamily: fonts.numBold, color: colors.muted, marginRight: 4 },
+  amountInput:       { flex: 1, fontSize: 24, fontFamily: fonts.numHeavy, color: colors.ink, paddingVertical: 14, fontVariant: ['tabular-nums'] },
 
   fieldError:       { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 6 },
-  fieldErrorText:   { color: '#DC2626', fontSize: 13, fontFamily: 'Nunito-Regular' },
+  fieldErrorText:   { color: '#DC2626', fontSize: 13, fontFamily: 'Nunito-Regular', flexShrink: 1 },
   fieldSuccess:     { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 6 },
-  fieldSuccessText: { color: '#059669', fontSize: 13, fontFamily: 'Nunito-Regular' },
+  fieldSuccessText: { color: '#059669', fontSize: 13, fontFamily: 'Nunito-Regular', flexShrink: 1 },
 
   notesInput: { backgroundColor: '#F9FAFB', borderRadius: 12, borderWidth: 1.5, borderColor: '#E5E7EB', padding: 14, fontSize: 14, fontFamily: 'Nunito-Regular', color: '#111827', textAlignVertical: 'top', minHeight: 80 },
 
@@ -613,7 +629,7 @@ const styles = StyleSheet.create({
 
   submitBtn:         { backgroundColor: '#5B94D3', borderRadius: 12, padding: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 20 },
   submitBtnDisabled: { backgroundColor: '#9CA3AF' },
-  submitBtnText:     { color: '#fff', fontSize: 16, fontWeight: '700', fontFamily: 'Nunito-Bold' },
+  submitBtnText:     { color: '#fff', fontSize: 16, fontWeight: '700', fontFamily: 'Nunito-Bold', flexShrink: 1, textAlign: 'center' },
 
   sectionTitle: { fontSize: 17, fontWeight: '700', fontFamily: 'Nunito-Bold', color: '#111827', marginHorizontal: 16, marginTop: 24, marginBottom: 12 },
 
@@ -623,15 +639,15 @@ const styles = StyleSheet.create({
 
   requestCard:   { marginHorizontal: 16, marginBottom: 10, backgroundColor: '#fff', borderRadius: 14, padding: 16, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 4, elevation: 2 },
   requestRow:    { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  statusBadge:   { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 },
-  statusText:    { fontSize: 12, fontWeight: '600', fontFamily: 'Nunito-SemiBold' },
+  statusBadge:   { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20, flexShrink: 1, marginRight: 8 },
+  statusText:    { fontSize: 12, fontWeight: '600', fontFamily: 'Nunito-SemiBold', flexShrink: 1 },
   requestAmount: { fontSize: 18, fontWeight: '800', fontFamily: 'Nunito-Bold', color: '#111827' },
 
   methodBadgeRow:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
-  methodBadge:         { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 },
+  methodBadge:         { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, flexShrink: 1, marginRight: 8 },
   methodBadgeBank:     { backgroundColor: '#ECFDF5' },
   methodBadgeEwallet:  { backgroundColor: '#EFF6FF' },
-  methodBadgeText:     { fontSize: 11, fontFamily: 'Nunito-SemiBold' },
+  methodBadgeText:     { fontSize: 11, fontFamily: 'Nunito-SemiBold', flexShrink: 1 },
   methodBadgeTextBank: { color: '#059669' },
   methodBadgeTextEwallet: { color: '#2563EB' },
   requestDate:   { fontSize: 12, fontFamily: 'Nunito-Regular', color: '#9CA3AF' },
@@ -646,8 +662,8 @@ const styles = StyleSheet.create({
 
   autoPayoutCard:   { marginHorizontal: 16, marginBottom: 12, backgroundColor: '#ECFDF5', borderRadius: 14, padding: 14, borderWidth: 1, borderColor: '#A7F3D0' },
   autoPayoutHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 },
-  autoPayoutTitle:  { fontSize: 13, fontWeight: '700', fontFamily: 'Nunito-Bold', color: '#059669' },
+  autoPayoutTitle:  { fontSize: 13, fontWeight: '700', fontFamily: 'Nunito-Bold', color: '#059669', flexShrink: 1 },
   autoPayoutText:   { fontSize: 13, fontFamily: 'Nunito-Regular', color: '#065F46', lineHeight: 19 },
-  autoPayoutBold:   { fontWeight: '700', fontFamily: 'Nunito-Bold' },
+  autoPayoutBold:   { fontFamily: fonts.numBold },
   autoPayoutCustom: { fontSize: 11, fontFamily: 'Nunito-Regular', color: '#6EE7B7', marginTop: 6 },
 });

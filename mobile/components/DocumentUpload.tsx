@@ -10,6 +10,7 @@ import {
 import * as DocumentPicker from 'expo-document-picker'
 import { Ionicons } from '@expo/vector-icons'
 import { useAuth } from '../contexts/AuthContext'
+import { useT, type TKey } from '../src/i18n'
 
 interface DocumentUploadProps {
   documentType: string
@@ -25,9 +26,11 @@ export default function DocumentUpload({
   existingUrl
 }: DocumentUploadProps) {
   const { guard: authGuard } = useAuth()
+  const t = useT()
   const [uploading, setUploading] = useState(false)
   const [uploadedUrl, setUploadedUrl] = useState(existingUrl || '')
-  const [error, setError] = useState('')
+  // Holds a translation key so the message follows a language change.
+  const [error, setError] = useState<TKey | ''>('')
 
   const handleFilePick = async () => {
     try {
@@ -42,15 +45,15 @@ export default function DocumentUpload({
 
       // Validate file size (max 5MB)
       if (file.size && file.size > 5 * 1024 * 1024) {
-        setError('File size must be less than 5MB')
-        Alert.alert('File Too Large', 'Please select a file smaller than 5MB')
+        setError('profile.doc.tooLarge')
+        Alert.alert(t('profile.doc.tooLargeTitle'), t('profile.doc.tooLargeMsg'))
         return
       }
 
       await uploadFile(file)
     } catch (err) {
       console.error('File pick error:', err)
-      setError('Failed to select file')
+      setError('profile.doc.pickFailed')
     }
   }
 
@@ -89,14 +92,14 @@ export default function DocumentUpload({
       if (data.success && data.url) {
         setUploadedUrl(data.url)
         onUploadComplete(data.url)
-        Alert.alert('Success', 'Document uploaded successfully')
+        Alert.alert(t('profile.doc.successTitle'), t('profile.doc.successMsg'))
       } else {
         throw new Error('Upload failed')
       }
     } catch (err) {
       console.error('Upload error:', err)
-      setError('Upload failed. Please try again.')
-      Alert.alert('Upload Failed', 'Could not upload document. Please try again.')
+      setError('profile.doc.failed')
+      Alert.alert(t('profile.doc.failedTitle'), t('profile.doc.failedMsg'))
     } finally {
       setUploading(false)
     }
@@ -104,12 +107,12 @@ export default function DocumentUpload({
 
   const handleRemove = () => {
     Alert.alert(
-      'Remove Document',
-      'Are you sure you want to remove this document?',
+      t('profile.doc.removeTitle'),
+      t('profile.doc.removeConfirm'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'Remove',
+          text: t('profile.doc.remove'),
           style: 'destructive',
           onPress: () => {
             setUploadedUrl('')
@@ -122,20 +125,21 @@ export default function DocumentUpload({
 
   return (
     <View style={styles.container}>
-      <Text style={styles.label}>{label} (Optional)</Text>
+      <Text style={styles.label}>{t('profile.doc.optional', { label })}</Text>
 
       {uploadedUrl ? (
         <View style={styles.uploadedContainer}>
           <View style={styles.successRow}>
             <Ionicons name="checkmark-circle" size={20} color="#10B981" />
-            <Text style={styles.successText}>Document uploaded</Text>
+            <Text style={styles.successText}>{t('profile.doc.uploaded')}</Text>
           </View>
           <TouchableOpacity
             onPress={handleRemove}
             style={styles.removeButton}
             disabled={uploading}
+            accessibilityRole="button"
           >
-            <Text style={styles.removeText}>Remove</Text>
+            <Text style={styles.removeText}>{t('profile.doc.remove')}</Text>
           </TouchableOpacity>
         </View>
       ) : (
@@ -148,19 +152,19 @@ export default function DocumentUpload({
             {uploading ? (
               <View style={styles.uploadingRow}>
                 <ActivityIndicator size="small" color="#5B94D3" />
-                <Text style={styles.uploadingText}>Uploading...</Text>
+                <Text style={styles.uploadingText}>{t('profile.doc.uploading')}</Text>
               </View>
             ) : (
               <View style={styles.uploadRow}>
                 <Ionicons name="cloud-upload-outline" size={24} color="#5B94D3" />
-                <Text style={styles.uploadButtonText}>Choose File</Text>
+                <Text style={styles.uploadButtonText}>{t('profile.doc.choose')}</Text>
               </View>
             )}
           </TouchableOpacity>
 
-          {error && <Text style={styles.errorText}>{error}</Text>}
+          {error ? <Text style={styles.errorText}>{t(error)}</Text> : null}
 
-          <Text style={styles.hintText}>JPG, PNG, or PDF • Max 5MB</Text>
+          <Text style={styles.hintText}>{t('profile.doc.hint')}</Text>
         </View>
       )}
     </View>
@@ -181,6 +185,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
     backgroundColor: '#F0FDF4',
     borderWidth: 1,
     borderColor: '#86EFAC',
@@ -190,12 +195,14 @@ const styles = StyleSheet.create({
   successRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 1,
   },
   successText: {
     fontSize: 14,
     color: '#10B981',
     marginLeft: 8,
     fontWeight: '500',
+    flexShrink: 1,
   },
   removeButton: {
     paddingVertical: 6,
@@ -227,6 +234,7 @@ const styles = StyleSheet.create({
     color: '#5B94D3',
     fontWeight: '600',
     marginLeft: 8,
+    flexShrink: 1,
   },
   uploadingRow: {
     flexDirection: 'row',
@@ -237,6 +245,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#5B94D3',
     marginLeft: 8,
+    flexShrink: 1,
   },
   errorText: {
     fontSize: 12,
